@@ -55,7 +55,7 @@
     if (/lock/.test(t)) k = "lockscrew"; else if (/cancell|cannul/.test(t)) k = "cannu"; else if (/cortex/.test(t)) k = "screw"; else if (/screw|bolt/.test(t)) k = "bolt";
     else if (/plate/.test(t)) k = "plate"; else if (/nail/.test(t)) k = "nail"; else if (/washer/.test(t)) k = "washer"; else if (/hip|joint/.test(t)) k = "hip";
     else if (/stent/.test(t)) k = "stent"; else if (/balloon|sheath|catheter/.test(t)) k = "catheter"; else if (/wire/.test(t)) k = "wire"; else if (/stapl|suture/.test(t)) k = "suture"; else if (/test|kit/.test(t)) k = "kit";
-    return `<svg viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:72%;height:72%;max-width:150px;max-height:150px">${ART[k]}</svg>`;
+    return `<svg class="art art-${k}" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:72%;height:72%;max-width:150px;max-height:150px">${ART[k]}</svg>`;
   }
   // a picture box: shows the admin's photo when there is one, otherwise the type drawing
   const pic = (type, img) => img ? `<span class="picbox" data-imgk="${esc(img)}">${artOf(type)}</span>` : artOf(type);
@@ -142,11 +142,18 @@
   }
 
   /* ---------- shared money logic (same steps as a DHH sales invoice) ---------- */
+  // GST is worked out per product: each line uses its own GST rate (from D Cart or the admin),
+  // or the shop's GST % when it has none. Lines are grouped by rate for the summary.
+  const lineGst = (l, gstPct) => l.gst != null && l.gst !== "" && +l.gst >= 0 ? +l.gst : (+gstPct || 0);
   function totals(lines, discPct, gstPct) {
-    const gross = r2(lines.reduce((n, l) => n + r2((+l.price || 0) * (+l.qty || 0)), 0));
-    const disc = r2(gross * (+discPct || 0) / 100); const taxable = r2(gross - disc); const gst = r2(taxable * (+gstPct || 0) / 100);
+    const dp = +discPct || 0, by = {};
+    let gross = 0;
+    for (const l of lines) { const g = r2((+l.price || 0) * (+l.qty || 0)); gross += g; const r = lineGst(l, gstPct); (by[r] = by[r] || { rate: r, gross: 0 }).gross += g; }
+    gross = r2(gross);
+    const byRate = Object.values(by).sort((a, b) => a.rate - b.rate).map(b => { const taxable = r2(b.gross - b.gross * dp / 100); return { rate: b.rate, taxable, gst: r2(taxable * b.rate / 100) }; });
+    const taxable = r2(byRate.reduce((n, b) => n + b.taxable, 0)), disc = r2(gross - taxable), gst = r2(byRate.reduce((n, b) => n + b.gst, 0));
     const exact = r2(taxable + gst); const grand = Math.round(exact);
-    return { gross, disc, taxable, gst, exact, roundOff: r2(grand - exact), grand };
+    return { gross, disc, taxable, gst, byRate, exact, roundOff: r2(grand - exact), grand };
   }
   function orderBalance(o, payments) { if (o.status !== "billed" || !o.bill) return 0; const paid = Object.values(payments).filter(p => p.orderId === o.id && p.status !== "void").reduce((n, p) => n + (+p.amount || 0), 0); return r2((+o.bill.amount || 0) - paid); }
   function duesOf(orders, payments) {
@@ -176,7 +183,7 @@
   function cart() { if (!D._cart || D._cartFor !== cartKey()) { let c = null; try { c = JSON.parse(localStorage.getItem(cartKey()) || "null"); } catch (e) {} D._cart = c || { items: [], patient: "", surgeon: "", date: "", deliverTo: "", note: "" }; D._cartFor = cartKey(); } return D._cart; }
   function saveCart() { try { localStorage.setItem(cartKey(), JSON.stringify(cart())); } catch (e) {} }
   const cartCount = () => D.state === "app" && D.role === "customer" ? cart().items.reduce((n, i) => n + i.qty, 0) : 0;
-  function cartLines() { return cart().items.map(i => ({ ...i, it: item(i.mat) })).filter(l => l.it).map(l => ({ mat: l.mat, qty: l.qty, desc: l.it.desc, uom: l.it.uom || "", hsn: l.it.hsn || "", price: +l.it.price || 0 })); }
+  function cartLines() { return cart().items.map(i => ({ ...i, it: item(i.mat) })).filter(l => l.it).map(l => ({ mat: l.mat, qty: l.qty, desc: l.it.desc, uom: l.it.uom || "", hsn: l.it.hsn || "", price: +l.it.price || 0, gst: lineGst(l.it, (D.catalog || {}).gstPct) })); }
   const myOrders = () => Object.entries(D.orders).map(([id, o]) => ({ id, ...o })).sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
 
   /* ---------- nav ---------- */
@@ -258,7 +265,7 @@
     return `<div class="layout">
       <aside class="side card pad stack" style="gap:16px">
         <div class="stack" style="gap:8px"><div class="label">Product type</div>
-          <div class="stack typelist" role="radiogroup" aria-label="Product type" style="gap:6px">${[["ALL", "All products", families().length], ...typesList().map(t => [t, t, families().filter(f => f.type === t).length])].map(([v, l, n]) => `<label class="row small" style="gap:10px"><input type="radio" name="ptype" value="${esc(v)}" ${catState.type === v ? "checked" : ""}><span style="flex:1">${esc(l)}</span><span class="tiny muted">${n}</span></label>`).join("")}</div></div>
+          <div class="stack typelist" role="radiogroup" aria-label="Product type" style="gap:6px">${[["ALL", "All products", families().length], ...typesList().map(t => [t, t, families().filter(f => f.type === t).length])].map(([v, l, n]) => `<label class="row small" style="gap:10px"><input type="radio" name="ptype" value="${esc(v)}" ${catState.type === v ? "checked" : ""}>${v === "ALL" ? "" : `<span class="tdot">${artOf(v)}</span>`}<span style="flex:1">${esc(l)}</span><span class="tiny muted">${n}</span></label>`).join("")}</div></div>
               </aside>
       <section class="content stack">
         <div class="row between wrap"><h1 class="display" style="font-size:24px">${title}</h1><span class="small muted">${list.length} product${list.length === 1 ? "" : "s"}</span></div>
@@ -299,14 +306,14 @@
         ${gone.length ? `<div class="demo">${gone.length} item${gone.length > 1 ? "s are" : " is"} no longer in the catalog and won't be ordered.</div>` : ""}
         <div class="card list">${lines.map(l => `<div class="stack" style="padding:12px 14px;gap:8px">
           <div class="row between" style="align-items:flex-start"><div style="min-width:0"><b style="font-size:14.5px">${esc(l.desc)}</b><div class="tiny muted">${esc(l.mat)}</div></div>
-            <div style="text-align:right;white-space:nowrap"><b>${inr(l.price * l.qty)}</b><div class="tiny muted">${inr(l.price)} each</div></div></div>
+            <div style="text-align:right;white-space:nowrap"><b>${inr(l.price * l.qty)}</b><div class="tiny muted">${inr(l.price)} each · GST ${num(l.gst)}%</div></div></div>
           <div class="row between"><div class="qty"><button data-iq="${esc(l.mat)}|-1" aria-label="Less">−</button><span>${l.qty}</span><button data-iq="${esc(l.mat)}|1" aria-label="More">+</button></div>
             <button class="btn sm ghost" data-rm="${esc(l.mat)}">Remove</button></div></div>`).join("")}</div>
         <div class="card pad stack" style="gap:6px">
           <div class="row between small"><span>Item total</span><span>${inr(t.gross)}</span></div>
           ${+cu.discount ? `<div class="row between small good"><span>Your discount (${esc(cu.discount)}%)</span><span>− ${inr(t.disc)}</span></div>` : ""}
           <div class="row between small"><span>Amount before GST</span><b>${inr(t.taxable)}</b></div>
-          <div class="tiny muted">Prices exclude GST. ${gp}% GST is added when you confirm.</div></div>
+          <div class="tiny muted">Prices exclude GST. GST (${[...new Set(lines.map(l => num(l.gst)))].join("% / ")}%) is added when you confirm.</div></div>
       </section>
       <aside class="side card pad stack" style="max-width:420px;flex-basis:320px">
         <h2 style="font-size:16px">Surgery and delivery details</h2>
@@ -334,7 +341,7 @@
       <div class="row between small"><span>Item total</span><span>${inr(t.gross)}</span></div>
       ${+disc ? `<div class="row between small good"><span>Discount (${esc(disc)}%)</span><span>− ${inr(t.disc)}</span></div>` : ""}
       <div class="row between small"><span>Amount before GST</span><span>${inr(t.taxable)}</span></div>
-      <div class="row between small"><span>GST ${esc(gp)}%</span><span>+ ${inr(t.gst)}</span></div>
+      ${(t.byRate && t.byRate.length ? t.byRate : [{ rate: gp, taxable: t.taxable, gst: t.gst }]).map(b => `<div class="row between small"><span>GST ${esc(num(b.rate))}%${t.byRate && t.byRate.length > 1 ? ` <span class="tiny muted">on ${inr(b.taxable)}</span>` : ""}</span><span>+ ${inr(b.gst)}</span></div>`).join("")}
       ${t.roundOff ? `<div class="row between small muted"><span>Round off</span><span>${t.roundOff > 0 ? "+" : "−"} ${inr(Math.abs(t.roundOff))}</span></div>` : ""}
       <div class="row between total"><b>Grand total</b><b class="display">${inr(t.grand)}</b></div></div>`;
   }
@@ -367,7 +374,7 @@
         <div class="sub">${esc([o.deliverTo, s.surgeon, s.patient, s.date ? "surgery " + fmtDate(s.date) : ""].filter(Boolean).join(" · ") || "Placed " + fmtDT(o.createdAt))}</div></div>
       ${timelineHtml(o, true)}
       ${o.status === "billed" && o.bill ? `<div class="card pad row between wrap"><div><b>Invoice ${esc(o.bill.no || "")}</b><div class="tiny muted">${fmtDate(o.bill.date)} · due ${fmtDate(o.bill.due)}</div></div><div style="text-align:right"><b>${bal > 0.5 ? inr(bal) + " to pay" : "Paid"}</b><div class="tiny muted">Invoice amount ${inr(o.bill.amount)}</div></div></div>` : ""}
-      <section class="card"><div class="pad" style="padding-bottom:6px"><h2 style="font-size:16px">Items</h2></div><div class="list">${(o.lines || []).map(l => `<div class="row between" style="padding:10px 16px"><span>${esc(l.desc)} <span class="muted small">× ${l.qty}</span></span><span style="white-space:nowrap">${inr(l.price * l.qty)}</span></div>`).join("")}
+      <section class="card"><div class="pad" style="padding-bottom:6px"><h2 style="font-size:16px">Items</h2></div><div class="list">${(o.lines || []).map(l => `<div class="row between" style="padding:10px 16px"><span>${esc(l.desc)} <span class="muted small">× ${l.qty}</span>${l.hsn ? `<span class="tiny muted"> · HSN ${esc(l.hsn)}</span>` : ""}<span class="tiny muted"> · GST ${num(lineGst(l, o.gstPct))}%</span></span><span style="white-space:nowrap">${inr(l.price * l.qty)}</span></div>`).join("")}
         <div style="padding:12px 16px">${totalsHtml(t, o.discount, o.gstPct)}<div class="tiny muted" style="margin-top:6px">As ordered. The tax invoice from DHH is final.</div></div></div></section>
       ${o.note ? `<div class="card pad small"><b>Your note:</b> ${esc(o.note)}</div>` : ""}</div>`;
   }
@@ -544,5 +551,5 @@
   window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); D.installEvt = e; });
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
 
-  window.DS = { letterhead, COMPANY, artOf, pic, IMG, D, fs, auth, cfg, DOMAIN, $, esc, r2, inr, num, fmtDate, fmtDT, today, addDays, daysBetween, nowIso, AV, avPill, ST, stPill, FLOW, TYPES, ico, totals, totalsHtml, orderBalance, duesOf, timelineHtml, toast, modal, closeModal, route, nav, niceErr, strong, vAccount, rr, stopSubs };
+  window.DS = { lineGst, letterhead, COMPANY, artOf, pic, IMG, D, fs, auth, cfg, DOMAIN, $, esc, r2, inr, num, fmtDate, fmtDT, today, addDays, daysBetween, nowIso, AV, avPill, ST, stPill, FLOW, TYPES, ico, totals, totalsHtml, orderBalance, duesOf, timelineHtml, toast, modal, closeModal, route, nav, niceErr, strong, vAccount, rr, stopSubs };
 })();

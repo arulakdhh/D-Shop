@@ -58,7 +58,8 @@
   function after() {}
 
   /* ---------- catalog publishing (selling price only, never the rate) ---------- */
-  const CALC = 3;   // price formula version: rate + sell % (same as D Cart)
+  const CALC = 4;
+  const gstOf = p => p.gst != null && p.gst !== "" && +p.gst >= 0 ? +p.gst : (+A.settings.gstPct || 0);   // price formula version: rate + sell % (same as D Cart)
   // Re-make the customer price list by itself if it was made with an older formula, or came out empty while priced products exist.
   function checkCatalog() {
     if (!A.prodLoaded || !A.catLoaded || A.checking) return;
@@ -72,7 +73,7 @@
     const low = +A.settings.lowAt || 0;
     const list = A.products.filter(p => p.code && p.desc && !p.hidden && sellOf(p) > 0).map(p => {
       const { family, size } = splitSize(p.desc); const st = +p.stock || 0;
-      return { mat: String(p.code), desc: String(p.desc), family, size, type: p.type || guessType(p.desc), uom: String(p.uom || ""), hsn: String(p.hsn || ""), price: sellOf(p), ...(p.img ? { img: p.img } : {}) };
+      return { mat: String(p.code), desc: String(p.desc), family, size, type: p.type || guessType(p.desc), uom: String(p.uom || ""), hsn: String(p.hsn || ""), price: sellOf(p), gst: gstOf(p), ...(p.img ? { img: p.img } : {}) };
     }).sort((a, b) => a.type.localeCompare(b.type) || a.family.localeCompare(b.family) || a.desc.localeCompare(b.desc, undefined, { numeric: true }));
     await fs.doc("catalog/main").set({ list, count: list.length, calc: CALC, gstPct: +A.settings.gstPct || 0, payTo: A.settings.payTo || "", updatedAt: nowIso() });
   }
@@ -103,9 +104,9 @@
       const idx = new Map(A.products.map((p, i) => [p.code, i])); const inFeed = new Set(); let added = 0, changed = 0;
       for (const f of F.list || []) {
         if (!f.code || !f.desc) continue; inFeed.add(f.code);
-        if (idx.has(f.code)) { const p = A.products[idx.get(f.code)]; const fr = +f.rate > 0 ? r2(+f.rate) : null;
-          if (p.desc !== f.desc || (f.hsn && p.hsn !== f.hsn) || (f.uom && p.uom !== f.uom) || p.notInDcart || (fr != null && p.rate !== fr)) { p.desc = f.desc; if (f.hsn) p.hsn = f.hsn; if (f.uom) p.uom = f.uom; if (fr != null) { p.rate = fr; p.rateFromDcart = true; } delete p.notInDcart; changed++; } p.fromDcart = true; }
-        else { const np = { code: f.code, desc: f.desc, hsn: f.hsn || "", uom: f.uom || "", stock: 0, fromDcart: true, isNew: true }; if (+f.rate > 0) { np.rate = r2(+f.rate); np.rateFromDcart = true; } A.products.push(np); added++; }
+        if (idx.has(f.code)) { const p = A.products[idx.get(f.code)]; const fr = +f.rate > 0 ? r2(+f.rate) : null; const fg = +f.gst > 0 && !p.gstManual ? +f.gst : null;
+          if (p.desc !== f.desc || (f.hsn && p.hsn !== f.hsn) || (f.uom && p.uom !== f.uom) || p.notInDcart || (fr != null && p.rate !== fr) || (fg != null && +p.gst !== fg)) { if (fg != null) { p.gst = fg; p.gstFromDcart = true; } p.desc = f.desc; if (f.hsn) p.hsn = f.hsn; if (f.uom) p.uom = f.uom; if (fr != null) { p.rate = fr; p.rateFromDcart = true; } delete p.notInDcart; changed++; } p.fromDcart = true; }
+        else { const np = { code: f.code, desc: f.desc, hsn: f.hsn || "", uom: f.uom || "", stock: 0, fromDcart: true, isNew: true }; if (+f.rate > 0) { np.rate = r2(+f.rate); np.rateFromDcart = true; } if (+f.gst > 0) { np.gst = +f.gst; np.gstFromDcart = true; } A.products.push(np); added++; }
       }
       for (const p of A.products) if (p.fromDcart && !inFeed.has(p.code) && !p.notInDcart) { p.notInDcart = true; changed++; }
       A.feedSig = F.sig; A.lastFeed = { added, changed, at: F.updatedAt };
@@ -201,8 +202,8 @@
       ${acts.length ? `<div class="row wrap noprint">${acts.join("")}</div>` : ""}
       ${timelineHtml(o, false)}
       ${s.surgeon || s.patient || s.date || o.deliverTo || o.note ? `<div class="card pad small stack" style="gap:4px">${o.deliverTo ? `<div><b>Deliver to:</b> ${esc(o.deliverTo)}</div>` : ""}${s.surgeon ? `<div><b>Surgeon:</b> ${esc(s.surgeon)}</div>` : ""}${s.patient ? `<div><b>Patient / IP:</b> ${esc(s.patient)}</div>` : ""}${s.date ? `<div><b>Surgery date:</b> ${fmtDate(s.date)}</div>` : ""}${o.note ? `<div><b>Note:</b> ${esc(o.note)}</div>` : ""}</div>` : ""}
-      <section class="card"><div class="scrollx"><table class="tbl"><thead><tr><th>Code</th><th>Product</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Amount</th><th class="num">Stock now</th></tr></thead><tbody>
-        ${(o.lines || []).map(l => { const p = A.products.find(x => x.code === l.mat); const st = p ? +p.stock || 0 : null; return `<tr><td class="mono">${esc(l.mat)}</td><td>${esc(l.desc)}</td><td class="num">${num(l.qty)}</td><td class="num">${inr(l.price)}</td><td class="num">${inr(l.price * l.qty)}</td><td class="num">${st == null ? "—" : st < l.qty ? `<b class="warnc">${num(st)}</b>` : num(st)}</td></tr>`; }).join("")}
+      <section class="card"><div class="scrollx"><table class="tbl"><thead><tr><th>Code</th><th>Product</th><th class="num">Qty</th><th class="num">Price</th><th class="num">GST</th><th class="num">Amount</th><th class="num">Stock now</th></tr></thead><tbody>
+        ${(o.lines || []).map(l => { const p = A.products.find(x => x.code === l.mat); const st = p ? +p.stock || 0 : null; return `<tr><td class="mono">${esc(l.mat)}</td><td>${esc(l.desc)}</td><td class="num">${num(l.qty)}</td><td class="num">${inr(l.price)}</td><td class="num">${num(S.lineGst(l, o.gstPct))}%</td><td class="num">${inr(l.price * l.qty)}</td><td class="num">${st == null ? "—" : st < l.qty ? `<b class="warnc">${num(st)}</b>` : num(st)}</td></tr>`; }).join("")}
       </tbody></table></div><div style="padding:12px 16px;max-width:420px;margin-left:auto">${totalsHtml(t, o.discount, o.gstPct)}</div></section>
       ${o.bill ? `<div class="card pad stack" style="gap:6px"><b>Invoice ${esc(o.bill.no)}</b><div class="small">${fmtDate(o.bill.date)} · due ${fmtDate(o.bill.due)} · amount ${inr(o.bill.amount)} · <b>${bal > 0.5 ? "balance " + inr(bal) : "paid in full"}</b></div>
         ${pays.length ? `<div class="list small">${pays.map(([pid, p]) => `<div class="row between" style="padding:6px 0"><span>${fmtDate(p.date)} · ${esc(p.mode)} ${esc(p.ref || "")}</span><span>${inr(p.amount)} <button class="btn sm ghost noprint" data-avoid="${esc(pid)}">Remove</button></span></div>`).join("")}</div>` : ""}</div>` : ""}
@@ -214,7 +215,7 @@
     const loginsOf = cid => Object.entries(A.logins).filter(([, l]) => l.cid === cid).map(([id, l]) => ({ id, ...l, u: A.users[l.uid] || {} }));
     return `<div class="stack" style="gap:16px">
       <div class="row between wrap"><h1 class="display" style="font-size:24px">Customers</h1><button class="btn primary" data-anewcust>+ New customer</button></div>
-      <div class="small muted">Discount % comes off every product in the customer's cart (Rate + ${num(A.settings.sellPct)}%), before ${num(A.settings.gstPct)}% GST. A new login gets a temporary password; the customer sets their own at first sign-in.</div>
+      <div class="small muted">Discount % comes off every product in the customer's cart (Rate + ${num(A.settings.sellPct)}%), before GST. A new login gets a temporary password; the customer sets their own at first sign-in.</div>
       ${msgBox()}
       <input type="search" class="inp" data-acust="q" placeholder="Search customer or login ID…" value="${esc(V.q)}">
       <div class="card scrollx"><table class="tbl"><thead><tr><th>Customer</th><th>Type</th><th class="num">Discount %</th><th class="num">Credit days</th><th class="num">Outstanding</th><th>Logins</th></tr></thead><tbody>
@@ -248,11 +249,12 @@
         <span class="small muted">${f.length} of ${A.products.length} · ${shown} shown to customers</span>
         ${f.length && f.length < A.products.length ? `<span class="row" style="gap:6px"><input class="inp sm num" type="number" min="0" step="0.01" id="abulkrate" value="${esc(V.bulkRate || "")}" placeholder="Rate" aria-label="Rate for all products shown"><button class="btn sm" data-abulk="rate">Set rate for these ${f.length}</button><input class="inp sm num" type="number" step="1" id="abulkstock" value="${esc(V.bulkStock || "")}" placeholder="Stock" aria-label="Stock for all products shown"><button class="btn sm ghost" data-abulk="stock">Set stock</button></span>` : ""}
         ${pages > 1 ? `<button class="btn sm ghost" data-apg="-1" ${V.page ? "" : "disabled"}>‹</button><span class="small">${V.page + 1}/${pages}</span><button class="btn sm ghost" data-apg="1" ${V.page < pages - 1 ? "" : "disabled"}>›</button>` : ""}</div>
-      ${A.products.length ? `<div class="card scrollx"><table class="tbl"><thead><tr><th>Show</th><th>Photo</th><th>Code</th><th>Description</th><th>Type</th><th class="num">Stock</th><th class="num">Rate (₹)</th><th class="num">Own price (₹)</th><th class="num">Selling price</th><th></th></tr></thead><tbody>
+      ${A.products.length ? `<div class="card scrollx"><table class="tbl"><thead><tr><th>Show</th><th>Photo</th><th>Code</th><th>Description</th><th>Type</th><th class="num">Stock</th><th class="num">Rate (₹)</th><th class="num">GST %</th><th class="num">Own price (₹)</th><th class="num">Selling price</th><th></th></tr></thead><tbody>
         ${pg.map(({ p, i, type }) => `<tr><td><input type="checkbox" data-ashow="${i}" ${p.hidden ? "" : "checked"} aria-label="Show ${esc(p.desc)}"></td><td><button class="apicbtn thumb" data-apic="${i}" title="${p.img ? "Change photo" : "Add a photo"}" aria-label="Photo for ${esc(p.desc)}">${S.pic(type, p.img)}</button></td><td class="mono">${esc(p.code)}</td><td style="min-width:220px">${esc(p.desc)}${p.isNew ? ' <span class="pill av-low">New</span>' : ""}${p.notInDcart ? ' <span class="pill st-callback">Not in D Cart</span>' : ""}</td>
           <td><select data-atype="${i}" aria-label="Type">${types.map(t => `<option ${type === t ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></td>
           <td class="num"><input class="inp sm num" type="number" step="1" value="${esc(p.stock ?? 0)}" data-astock="${i}" aria-label="Stock"></td>
           <td class="num"><input class="inp sm num" type="number" step="0.01" min="0" value="${esc(p.rate ?? "")}" data-arate="${i}" aria-label="Rate"></td>
+          <td class="num"><input class="inp sm num" style="width:64px" type="number" step="0.5" min="0" max="28" value="${esc(p.gst ?? "")}" placeholder="${esc(A.settings.gstPct)}" data-agst="${i}" aria-label="GST % for ${esc(p.desc)}" title="${p.gstManual ? "Typed here" : p.gstFromDcart ? "From D Cart" : "Blank = Settings GST %"}"></td>
           <td class="num"><input class="inp sm num" type="number" step="0.01" min="0" value="${esc(p.price || "")}" placeholder="auto" data-aprice="${i}" aria-label="Own selling price"></td>
           <td class="num" data-asell="${i}">${sellOf(p) > 0 ? inr(sellOf(p)) : '<span class="tiny muted">no price</span>'}</td><td><button class="btn sm ghost" data-adelprod="${i}" aria-label="Delete ${esc(p.desc)}">Delete</button></td></tr>`).join("")}
       </tbody></table></div>` : `<div class="card empty stack" style="align-items:center"><b>No products yet.</b><div>Upload an Excel or CSV with columns like <b>Code</b>, <b>Description</b>, <b>Rate</b> and <b>Stock</b> (HSN, Unit and Type are optional). D Cart's product export works.</div><button class="btn primary" data-aupload>Upload Excel</button></div>`}
@@ -280,7 +282,7 @@
       <form id="asettings" class="card pad stack" novalidate>
         <label class="field">Sell % added on the rate (same as D Cart's Sell %)<input name="sellPct" type="number" min="0" step="1" value="${esc(s.sellPct)}"></label>
         <div class="tiny muted">200 means the rate plus 200%: a ₹150 rate sells at ₹450, a ₹4,000 rate at ₹12,000 (Rate × 3). A product's own price, if filled in, wins.</div>
-        <div class="grid two"><label class="field">GST % added at checkout<input name="gstPct" type="number" min="0" max="28" step="0.5" value="${esc(s.gstPct)}"></label>
+        <div class="grid two"><label class="field">GST % for products without their own GST rate<input name="gstPct" type="number" min="0" max="28" step="0.5" value="${esc(s.gstPct)}"></label>
           <label class="field">"Low" when stock is at or below<input name="lowAt" type="number" min="0" step="1" value="${esc(s.lowAt)}"></label></div>
         <label class="field">Default credit days (due date on invoices)<input name="creditDays" type="number" min="0" max="365" step="1" value="${esc(s.creditDays)}"></label>
         <label class="field">Payment details shown to customers<textarea name="payTo" rows="4" placeholder="UPI ID: …&#10;Bank: … · A/c … · IFSC …">${esc(s.payTo || "")}</textarea></label>
@@ -345,7 +347,7 @@
     if (!window.XLSX) return toast("The Excel writer didn't load. Check the internet connection.");
     let rows, name;
     if (kind === "products") { rows = A.products.map(p => ({ Code: p.code, Description: p.desc, Type: p.type || guessType(p.desc), HSN: p.hsn || "", Unit: p.uom || "", Stock: +p.stock || 0, Rate: p.rate ?? "", "Selling price": +p.price || "", "Shown to customers": p.hidden ? "No" : "Yes" })); name = "dshop_products"; }
-    else { rows = []; for (const o of ordersArr()) for (const l of o.lines || []) rows.push({ Order: o.no, Date: (o.createdAt || "").slice(0, 10), Customer: custName(o.cid), Status: (S.ST[o.status] || [o.status])[0], Code: l.mat, Product: l.desc, Qty: l.qty, Price: l.price, Amount: r2(l.price * l.qty), "Discount %": o.discount, "GST %": o.gstPct, "Order grand total": (o.totals || {}).grand, Invoice: (o.bill || {}).no || "", "Invoice amount": (o.bill || {}).amount || "", Balance: orderBalance(o, A.payments) }); name = "dshop_orders"; }
+    else { rows = []; for (const o of ordersArr()) for (const l of o.lines || []) rows.push({ Order: o.no, Date: (o.createdAt || "").slice(0, 10), Customer: custName(o.cid), Status: (S.ST[o.status] || [o.status])[0], Code: l.mat, Product: l.desc, Qty: l.qty, Price: l.price, Amount: r2(l.price * l.qty), "Discount %": o.discount, "GST %": S.lineGst(l, o.gstPct), "Order grand total": (o.totals || {}).grand, Invoice: (o.bill || {}).no || "", "Invoice amount": (o.bill || {}).amount || "", Balance: orderBalance(o, A.payments) }); name = "dshop_orders"; }
     const ws = XLSX.utils.json_to_sheet(rows); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, kind === "products" ? "Products" : "Orders"); XLSX.writeFile(wb, `${name}_${today()}.xlsx`);
   }
 
@@ -491,7 +493,7 @@
       if (d.adisc) { const v = Math.min(90, Math.max(0, +t.value || 0)); t.value = v; await fs.doc("customers/" + d.adisc).update({ discount: v, updatedAt: nowIso() }); return say("good", `Discount for ${custName(d.adisc)} set to ${v}%. It applies to their next orders.`); }
       if (d.acred) { const v = Math.max(0, Math.floor(+t.value || 0)); await fs.doc("customers/" + d.acred).update({ creditDays: v, updatedAt: nowIso() }); return say("good", `Credit days for ${custName(d.acred)} set to ${v}.`); }
       if (d.actype) { await fs.doc("customers/" + d.actype).update({ type: t.value, updatedAt: nowIso() }); return say("good", "Saved."); }
-      const pi = d.ashow ?? d.atype ?? d.astock ?? d.arate ?? d.aprice;
+      const pi = d.ashow ?? d.atype ?? d.astock ?? d.arate ?? d.agst ?? d.aprice;
       if (pi !== undefined) {
         const p = A.products[+pi]; if (!p) return;
         if (d.ashow !== undefined) p.hidden = !t.checked;
@@ -499,6 +501,7 @@
         if (d.astock !== undefined) p.stock = +t.value || 0;
         if (d.arate !== undefined) p.rate = t.value === "" ? null : r2(+t.value);
         if (d.aprice !== undefined) p.price = t.value === "" ? null : r2(+t.value);
+        if (d.agst !== undefined) { if (t.value === "") { delete p.gst; delete p.gstManual; } else { p.gst = Math.min(28, Math.max(0, +t.value || 0)); p.gstManual = true; } }
         if (d.arate !== undefined || d.aprice !== undefined) delete p.isNew;
         const cell = document.querySelector(`[data-asell="${pi}"]`); if (cell) cell.innerHTML = sellOf(p) > 0 ? inr(sellOf(p)) : '<span class="tiny muted">no price</span>';
         saveProducts();

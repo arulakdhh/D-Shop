@@ -1,0 +1,6 @@
+{
+  "name": "d-shop",
+  "private": true,
+  "description": "D Shop – customer ordering app for Dr Han Health Care",
+  "scripts": { "test": "node --test \"tests/*.test.js\"" }
+}

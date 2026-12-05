@@ -48,10 +48,10 @@
   }
   function navList() {
     const nNew = Object.values(A.orders).filter(o => o.status === "sent").length, nAdv = Object.values(A.advices).filter(a => (a.status || "new") === "new").length;
-    return [["dash", "Dashboard", "home"], ["orders", "Orders", "box", nNew || ""], ["customers", "Customers", "users"], ["products", "Products", "tag"], ["payments", "Payments", "card", nAdv || ""], ["settings", "Settings", "gear"]];
+    return [["dash", "Dashboard", "home"], ["orders", "Orders", "box", nNew || ""], ["customers", "Customers", "users"], ["products", "Products", "tag"], ["payments", "Payments", "card", nAdv || ""], ["gst", "GST summary", "pct"], ["settings", "Settings", "gear"]];
   }
   function view(name, arg) {
-    const V = { dash: vDash, orders: vOrders, customers: vCustomers, products: vProducts, payments: vPayments, settings: vSettings, account: S.vAccount };
+    const V = { dash: vDash, orders: vOrders, customers: vCustomers, products: vProducts, payments: vPayments, settings: vSettings, gst: () => window.DSLedger.gstHtml(), statement: a => { const cid = decodeURIComponent(a || ""); return window.DSLedger.statementHtml(cid, custName(cid), "#customers"); }, account: S.vAccount };
     if (!V[name]) name = "dash";
     return { html: (D.err ? `<div class="demo" style="margin-bottom:12px">${esc(D.err)}</div>` : "") + V[name](arg), name };
   }
@@ -224,7 +224,7 @@
         <td><select data-actype="${esc(c.id)}" aria-label="Type">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}" ${c.type === k ? "selected" : ""}>${v.label}</option>`).join("")}</select></td>
         <td class="num"><input class="inp sm num" type="number" min="0" max="90" step="0.5" value="${esc(c.discount || 0)}" data-adisc="${esc(c.id)}" aria-label="Discount % for ${esc(c.name)}"></td>
         <td class="num"><input class="inp sm num" type="number" min="0" max="365" step="1" value="${esc(c.creditDays ?? A.settings.creditDays)}" data-acred="${esc(c.id)}" aria-label="Credit days for ${esc(c.name)}"></td>
-        <td class="num">${out > 0.5 ? inr(out) : "—"}</td>
+        <td class="num">${out > 0.5 ? inr(out) : "—"}<div><a class="tiny strong" href="#statement-${encodeURIComponent(c.id)}">Statement</a></div><label class="tiny muted row" style="gap:4px;justify-content:flex-end;margin-top:4px"><input type="checkbox" data-aigst="${esc(c.id)}" ${c.igst ? "checked" : ""}>Outside TN (IGST)</label></td>
         <td>${ls.map(l => `<div class="loginrow"><span class="mono">${esc(l.id)}</span> <span class="tiny muted">${esc(l.u.name || "")}</span> ${l.disabled || l.u.active === false ? '<span class="pill st-callback">Off</span>' : l.u.mustReset ? '<span class="pill av-low">Temporary password</span>' : '<span class="pill av-ok">Active</span>'}${l.u.lastSeen ? `<span class="tiny muted"> · seen ${fmtDT(l.u.lastSeen)}</span>` : ""}
           <div class="row wrap" style="gap:6px;margin-top:4px"><button class="btn sm ghost" data-areset="${esc(l.id)}">New temp password</button><button class="btn sm ghost" data-aonoff="${esc(l.id)}" data-on="${l.disabled ? 1 : 0}">${l.disabled ? "Switch on" : "Switch off"}</button></div></div>`).join("") || '<span class="tiny muted">No login</span>'}
           <button class="btn sm" data-aaddlogin="${esc(c.id)}" style="margin-top:6px">+ Login</button></td></tr>`; }).join("") : `<tr><td colspan="6" class="empty">No customers yet. Click “New customer”.</td></tr>`}
@@ -491,6 +491,7 @@
       if (d.aprod === "type") { A.v.prod.type = t.value; A.v.prod.page = 0; return route(); }
       if (d.aprod === "only") { A.v.prod.only = t.value; A.v.prod.page = 0; return route(); }
       if (d.adisc) { const v = Math.min(90, Math.max(0, +t.value || 0)); t.value = v; await fs.doc("customers/" + d.adisc).update({ discount: v, updatedAt: nowIso() }); return say("good", `Discount for ${custName(d.adisc)} set to ${v}%. It applies to their next orders.`); }
+      if (d.aigst) { await fs.doc("customers/" + d.aigst).update({ igst: !!t.checked, updatedAt: nowIso() }); return say("good", `${custName(d.aigst)}: ${t.checked ? "outside Tamil Nadu – IGST" : "Tamil Nadu – CGST + SGST"}.`); }
       if (d.acred) { const v = Math.max(0, Math.floor(+t.value || 0)); await fs.doc("customers/" + d.acred).update({ creditDays: v, updatedAt: nowIso() }); return say("good", `Credit days for ${custName(d.acred)} set to ${v}.`); }
       if (d.actype) { await fs.doc("customers/" + d.actype).update({ type: t.value, updatedAt: nowIso() }); return say("good", "Saved."); }
       const pi = d.ashow ?? d.atype ?? d.astock ?? d.arate ?? d.agst ?? d.aprice;

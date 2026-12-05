@@ -22,6 +22,8 @@
   const FLOW = ["sent", "confirmed", "dispatched", "delivered", "billed"];
   const TYPES = { hospital: { label: "Hospital", dues: true }, surgeon: { label: "Surgeon / doctor", dues: true }, clinic: { label: "Clinic / dealer", dues: true }, patient: { label: "Patient / public", dues: true } };
   const ICON = {
+    book: '<path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H20v15H5.5A1.5 1.5 0 0 0 4 19.5z"/><path d="M4 19.5A1.5 1.5 0 0 0 5.5 21H20v-3"/><path d="M8 7h8M8 11h6"/>',
+    pct: '<path d="M19 5 5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>',
     home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
     grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
     cart: '<path d="M3 4h2l2.4 11h11l2-8H6.2"/><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/>',
@@ -383,7 +385,7 @@
     const out = dues.reduce((n, v) => n + v.balance, 0), over = dues.filter(v => v.o.bill.due < today()).reduce((n, v) => n + v.balance, 0);
     const paid = Object.values(D.payments).filter(p => p.status !== "void").sort((a, b) => (b.date || "").localeCompare(a.date || "")).slice(0, 10);
     return `<div class="stack" style="max-width:760px;gap:16px">
-      <h1 class="display" style="font-size:24px">Dues and payments</h1>
+      <div class="row between wrap" style="gap:8px"><h1 class="display" style="font-size:24px">Dues and payments</h1><a class="btn sm" href="#statement">Statement of account</a></div>
       <div class="card pad grid two"><div class="kpi"><span class="tiny muted">Outstanding</span><b>${inr(out)}</b></div><div class="kpi"><span class="tiny warnc">Overdue</span><b class="warnc">${inr(over)}</b></div></div>
       <h2 style="font-size:17px">Unpaid invoices</h2>
       ${dues.length ? dues.map(({ o, paid, balance }) => { const late = daysBetween(o.bill.due, today()); const a = adv.filter(x => x.orderId === o.id && (x.status || "new") === "new"); return `<div class="card pad stack" style="gap:8px;${late > 0 ? "border-color:var(--warn-line)" : ""}">
@@ -418,7 +420,7 @@
     else if (D.state !== "app") { html = vLoading(); name = "loading"; }
     else if (D.role === "admin") { const r = window.DSAdmin.view(name, arg); html = r.html; name = r.name; }
     else if (!D.cust || !D.catalog) { html = vLoading(); name = "loading"; }
-    else { const v = { home: vHome, catalog: vCatalog, product: vProduct, cart: vCart, orders: vOrders, order: vOrder, dues: vDues, account: vAccount }[name]; if (!v) name = "home"; html = (v || vHome)(arg); }
+    else { const v = { home: vHome, catalog: vCatalog, product: vProduct, cart: vCart, orders: vOrders, order: vOrder, dues: vDues, statement: () => window.DSLedger.statementHtml(D.me.cid, (D.cust || {}).name || D.me.name || "", "#dues"), account: vAccount }[name]; if (!v) name = "home"; html = (v || vHome)(arg); }
     $("#app").innerHTML = html; renderNav(name === "product" ? "catalog" : name === "order" ? "orders" : name);
     if (D.role === "admin" && D.state === "app") window.DSAdmin.after(name);
     return name;

@@ -76,7 +76,32 @@
   const monthStart = d => d.slice(0, 7) + "-01";
   const fyStart = d => { const y = +d.slice(0, 4), m = +d.slice(5, 7); return (m >= 4 ? y : y - 1) + "-04-01"; };
 
-  const api = { statement, ageing, gstSummary, BUCKETS, monthStart, fyStart, r2 };
+  /* "Order again": the past order's products that are still in the catalog, merged into the cart. */
+  function reorderInto(cartItems, order, catalogItems) {
+    const has = new Set((catalogItems || []).map(i => i.mat)); const next = (cartItems || []).map(i => ({ ...i })); const added = [], missing = [];
+    for (const l of (order && order.lines) || []) {
+      const q = Math.max(1, Math.round(+l.qty || 1));
+      if (!l.mat || !has.has(l.mat)) { missing.push(l.desc || l.mat || ""); continue; }
+      const ex = next.find(i => i.mat === l.mat); if (ex) ex.qty += q; else next.push({ mat: l.mat, qty: q }); added.push(l.mat);
+    }
+    return { items: next, added, missing };
+  }
+  /* WhatsApp text to a customer about their order (status / bill / payment due). */
+  function orderWaText(o, custName, kind, fmt, money) {
+    const no = o.no || o.id || ""; const b = o.bill || {};
+    const head = `Dear ${custName || "Customer"},`;
+    const body = {
+      confirmed: `Your D Shop order ${no} is confirmed. We'll let you know when it is dispatched.`,
+      dispatched: `Your order ${no} has been dispatched${o.dispatch && o.dispatch.no ? ` (challan ${o.dispatch.no}${o.dispatch.via ? ", " + o.dispatch.via : ""})` : ""}.`,
+      delivered: `Your order ${no} has been delivered. Thank you!`,
+      billed: `Invoice ${b.no || ""} for your order ${no} is ready: ${money(b.amount)}, due on ${fmt(b.due)}.`,
+      due: `A gentle reminder: invoice ${b.no || ""} (order ${no}) has ${money(o._balance != null ? o._balance : b.amount)} pending, due on ${fmt(b.due)}. Kindly arrange the payment.`,
+    }[kind] || `Update on your order ${no}.`;
+    return `${head}\n\n${body}\n\nYou can see the details in the D Shop app.\n– Dr. Han Health Care`;
+  }
+  const waPhone = p => { const d = String(p || "").replace(/\D/g, ""); return d.length === 10 ? "91" + d : d.length === 12 && d.startsWith("91") ? d : ""; };
+
+  const api = { statement, ageing, gstSummary, reorderInto, orderWaText, waPhone, BUCKETS, monthStart, fyStart, r2 };
   if (typeof module !== "undefined" && module.exports) { module.exports = api; return; }
 
   /* ---------------- screens (browser only) ---------------- */

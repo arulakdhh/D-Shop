@@ -23,6 +23,7 @@ test("offline cache lists the same script versions as index.html", () => {
 
 test("statement and GST screens are routed", () => {
   assert.match(read("app.js"), /statement: \(\) => window\.DSLedger\.statementHtml/);
+  assert.match(read("app.js"), /data-again/); assert.match(read("admin.js"), /orderWaText/);
   const a = read("admin.js");
   assert.match(a, /gst: \(\) => window\.DSLedger\.gstHtml\(\)/);
   assert.match(a, /\["gst", "GST summary"/);

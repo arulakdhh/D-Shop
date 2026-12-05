@@ -70,3 +70,17 @@ test("odd paise split keeps CGST + SGST equal to GST", () => {
 test("financial year start", () => {
   assert.equal(L.fyStart("2026-12-05"), "2026-04-01"); assert.equal(L.fyStart("2027-02-10"), "2026-04-01"); assert.equal(L.monthStart("2026-12-05"), "2026-12-01");
 });
+
+test("Order again: products still in the catalog are added to the cart, others reported", () => {
+  const r = L.reorderInto([{ mat: "A", qty: 1 }], { lines: [{ mat: "A", qty: 2, desc: "Plate" }, { mat: "B", qty: 1.4, desc: "Screw" }, { mat: "Z", qty: 1, desc: "Old kit" }] }, [{ mat: "A" }, { mat: "B" }]);
+  assert.deepEqual(r.items, [{ mat: "A", qty: 3 }, { mat: "B", qty: 1 }]); assert.deepEqual(r.missing, ["Old kit"]); assert.equal(r.added.length, 2);
+});
+
+test("WhatsApp order updates and phone numbers", () => {
+  const f = d => d, m = n => "Rs " + n;
+  const o = { no: "DS-7", bill: { no: "D0100", amount: 1180, due: "2026-12-20" }, dispatch: { no: "DC1", via: "Courier" } };
+  assert.match(L.orderWaText(o, "Apollo", "billed", f, m), /Invoice D0100 for your order DS-7 is ready: Rs 1180, due on 2026-12-20/);
+  assert.match(L.orderWaText({ ...o, _balance: 500 }, "Apollo", "due", f, m), /Rs 500 pending/);
+  assert.match(L.orderWaText(o, "Apollo", "dispatched", f, m), /challan DC1, Courier/);
+  assert.equal(L.waPhone("98400 12345"), "919840012345"); assert.equal(L.waPhone("+91 98400-12345"), "919840012345"); assert.equal(L.waPhone("12345"), "");
+});

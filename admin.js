@@ -193,6 +193,11 @@
     if (isOpen(o)) acts.push(`<button class="btn" data-aact="edit">Change items</button>`);
     if (o.status === "sent") acts.push(`<button class="btn danger" data-aact="reject">Can't supply</button>`);
     if (["confirmed", "dispatched", "delivered"].includes(o.status)) acts.push(`<button class="btn danger" data-aact="cancel">Cancel</button>`);
+    { const L = window.DSLedger, ph = L.waPhone(c.phone); const kind = o.status === "billed" ? (bal > 0.5 && o.bill && o.bill.due <= S.today() ? "due" : "billed") : o.status;
+      if (["confirmed", "dispatched", "delivered", "billed"].includes(o.status)) {
+        const txt = L.orderWaText({ ...o, _balance: bal }, c.name, kind, S.fmtDate, S.inr);
+        acts.push(ph ? `<a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/${ph}?text=${encodeURIComponent(txt)}">WhatsApp ${kind === "due" ? "payment reminder" : "update"}</a>` : `<a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(txt)}" title="No phone number saved for this customer">WhatsApp ${kind === "due" ? "reminder" : "update"} (pick contact)</a>`);
+      } }
     return `<div class="stack" style="max-width:900px;gap:14px" data-order="${esc(id)}">
       <div class="row between noprint"><a href="#orders" class="row small strong" style="gap:4px">${ico("back", 18)}Orders</a><button class="btn sm ghost" data-print>Print</button></div>
       ${S.letterhead("Order / Quotation", `${esc(o.no)}<br>${fmtDate((o.createdAt || "").slice(0, 10))}<br>${esc(custName(o.cid))}`)}

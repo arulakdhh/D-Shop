@@ -358,7 +358,7 @@
       ${list.length ? `<div class="stack" style="gap:10px">${list.map(o => `<a href="#order-${encodeURIComponent(o.id)}" class="card pad stack" style="gap:6px">
         <div class="row between"><b>Order ${esc(o.no || o.id)}</b>${stPill(o.status, true)}</div>
         <div class="small ink2">${(o.lines || []).map(l => `${esc(l.desc)} × ${l.qty}`).join(", ")}</div>
-        <div class="row between tiny muted"><span>${fmtDT(o.createdAt)}</span><b class="ink">${inr((o.totals || {}).grand)}</b></div></a>`).join("")}</div>` : `<div class="card empty">${ordTab === "open" ? "No open orders." : "Nothing here yet."}</div>`}</div>`;
+        <div class="row between tiny muted"><span>${fmtDT(o.createdAt)}</span><b class="ink">${inr((o.totals || {}).grand)}</b></div>${ordTab === "done" ? `<div class="row" style="justify-content:flex-end"><button class="btn sm ghost" data-again="${esc(o.id)}">Order again</button></div>` : ""}</a>`).join("")}</div>` : `<div class="card empty">${ordTab === "open" ? "No open orders." : "Nothing here yet."}</div>`}</div>`;
   }
   function timelineHtml(o, cust) {
     if (o.status === "rejected" || o.status === "cancelled") return `<div class="card pad small"><b>${ST_CUST[o.status]}.</b> ${esc(o.reason || (cust ? "Please call DHH for details." : ""))}</div>`;
@@ -370,7 +370,7 @@
     id = decodeURIComponent(id || ""); const o = D.orders[id] ? { id, ...D.orders[id] } : null; if (!o) return `<div class="card empty">Order not found. <a href="#orders">Back to orders</a></div>`;
     const t = o.totals || {}; const s = o.surgery || {}; const bal = orderBalance(o, D.payments);
     return `<div class="stack" style="max-width:760px;gap:16px">
-      <div class="row between noprint"><a href="#orders" class="row small strong" style="gap:4px">${ico("back", 18)}Orders</a><button class="btn sm" data-print>Print / save as PDF</button></div>
+      <div class="row between noprint"><a href="#orders" class="row small strong" style="gap:4px">${ico("back", 18)}Orders</a><div class="row" style="gap:8px">${D.role === "customer" ? `<button class="btn sm primary" data-again="${esc(id)}">Order again</button>` : ""}<button class="btn sm" data-print>Print / save as PDF</button></div></div>
       ${letterhead(o.status === "billed" ? "Order" : "Order / Quotation", `${esc(o.no || id)}<br>${fmtDate((o.createdAt || "").slice(0, 10))}`)}
       <div class="banner"><div class="row between wrap"><h1 class="display" style="font-size:22px">${ST_CUST[o.status] || o.status}</h1><span class="sub">Order ${esc(o.no || id)}</span></div>
         <div class="sub">${esc([o.deliverTo, s.surgeon, s.patient, s.date ? "surgery " + fmtDate(s.date) : ""].filter(Boolean).join(" · ") || "Placed " + fmtDT(o.createdAt))}</div></div>
@@ -464,12 +464,14 @@
 
   /* ---------- events ---------- */
   document.addEventListener("click", async e => {
-    const t = e.target.closest("[data-add],[data-variant],[data-pq],[data-iq],[data-rm],[data-otab],[data-pay],[data-close],[data-logout],[data-print],#review,#placeorder,#install");
+    const t = e.target.closest("[data-again],[data-add],[data-variant],[data-pq],[data-iq],[data-rm],[data-otab],[data-pay],[data-close],[data-logout],[data-print],#review,#placeorder,#install");
     if (!t) return; const d = t.dataset;
     if (d.close !== undefined) { closeModal(); return; }
     if (d.logout !== undefined) { closeModal(); history.replaceState(null, "", location.pathname); await auth.signOut(); return; }
     if (d.print !== undefined) { window.print(); return; }
     if (D.role !== "customer") return;
+    if (d.again) { e.preventDefault(); const o = D.orders[d.again]; const r = window.DSLedger.reorderInto(cart().items, o, items()); cart().items = r.items; saveCart();
+      toast(r.added.length ? `Added ${r.added.length} product${r.added.length > 1 ? "s" : ""} to the cart${r.missing.length ? ` (${r.missing.length} no longer in the catalog)` : ""}` : "None of these products are in the catalog now."); if (r.added.length) nav("#cart"); return; }
     if (d.add) { addToCart(d.add, +(d.q || 1)); pState.qty = 1; return; }
     if (d.variant) { pState.mat = d.variant; route(); return; }
     if (d.pq) { pState.qty = Math.max(1, pState.qty + +d.pq); route(); return; }
